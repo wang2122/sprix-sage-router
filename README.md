@@ -11,6 +11,8 @@
 
 **An open-source research output of [Sprix AI](#about-sprix-ai) at 屿智同行.**
 
+[闪电AI（Sprix AI）官网](https://a2a.shandian.work/)
+
 Choose whether an in-flight task should **continue**, **recruit collaborators**, or **hand off** after accounting for completed DAG nodes, reusable artifacts, observed partial quality, remaining work, failures, budget, and deadline.
 
 [Quick start](#quick-start) · [Algorithm](ALGORITHM.md) · [Related work](RELATED_WORK.md) · [A2A integration](docs/INTEGRATION.md) · [Operations](docs/OPERATIONS.md) · [Benchmark](#benchmark) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
