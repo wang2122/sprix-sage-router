@@ -81,6 +81,10 @@ cd sprix-sage-router
 python demo.py
 ```
 
+Run it now, within your browser:
+
+[![Run the routing demo on env.now](https://env.now/badges/run-now.svg)](https://env.now/bash+python/gh/wang2122/sprix-sage-router?entrypoint=demo.py)
+
 Run the verification suite:
 
 ```bash
