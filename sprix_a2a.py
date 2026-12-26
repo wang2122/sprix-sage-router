@@ -153,8 +153,21 @@ def profile_from_agent_card(
     )
 
 
-def execution_plan(task: Task, decision: RouteDecision) -> ExecutionPlan:
-    """Convert a SAGE decision into a validated transport-neutral plan."""
+def execution_plan(
+    task: Task,
+    decision: RouteDecision,
+    *,
+    owner_agent_id: str | None = None,
+) -> ExecutionPlan:
+    """Convert a SAGE decision into a validated transport-neutral plan.
+
+    ``owner_agent_id`` is the agent that owns the task, the router's
+    incumbent. A SELF or COLLABORATE decision names the incumbent first, so it
+    is inferred when it is not given. A HANDOFF decision names only the agent
+    that receives the task, so the owner has to be passed: the plan never
+    guesses it from ``decision.agents``, which would report the receiver as
+    the owner of a task it does not own.
+    """
 
     if not decision.agents:
         raise ValueError("route decision must select at least one agent")
@@ -184,7 +197,22 @@ def execution_plan(task: Task, decision: RouteDecision) -> ExecutionPlan:
     if len(steps) != len(decision.assignments):
         raise ValueError("decision assignments could not be converted into execution steps")
 
-    owner = decision.agents[0]
+    if owner_agent_id is None:
+        if decision.mode is Mode.HANDOFF:
+            raise ValueError(
+                "a handoff decision names only the receiving agent: pass owner_agent_id, "
+                "the agent that hands the task off"
+            )
+        owner = decision.agents[0]
+    else:
+        if not isinstance(owner_agent_id, str) or not owner_agent_id.strip():
+            raise ValueError("owner_agent_id must be a non-empty string")
+        owner = owner_agent_id
+        if decision.mode is Mode.HANDOFF:
+            if owner in decision.agents:
+                raise ValueError("a handoff decision does not execute on the agent that hands the task off")
+        elif owner not in decision.agents:
+            raise ValueError(f"owner_agent_id {owner!r} is not part of the selected team {list(decision.agents)}")
     return ExecutionPlan(
         task_id=task.task_id,
         mode=decision.mode,
