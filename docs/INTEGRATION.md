@@ -73,9 +73,15 @@ from sprix_a2a import execution_plan
 
 trace = router.route_with_trace(task, bids, state)
 audit_record = trace.to_dict()
-plan = execution_plan(task, trace.selected)
+plan = execution_plan(task, trace.selected, owner_agent_id=router.incumbent_id)
 transport_payload = plan.to_dict()
 ```
+
+`owner_agent_id` is the agent that owns the task, the router's incumbent. A
+SELF or COLLABORATE decision names the incumbent first, so it is inferred when
+it is not passed. A HANDOFF decision names only the agent that receives the
+task, so `execution_plan` refuses to guess: pass `owner_agent_id` there, or it
+raises `ValueError` instead of reporting the receiver as the owner.
 
 Bid ingestion is fail-closed: every supplied bid must target the routed task,
 reference a registered agent, and be the only bid for that agent. Invalid bid

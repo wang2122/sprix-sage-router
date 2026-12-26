@@ -52,6 +52,6 @@ task = Task(
 
 router = SAGERouter([profile.agent for profile in profiles], incumbent_id="planner")
 trace = router.route_with_trace(task)
-plan = execution_plan(task, trace.selected)
+plan = execution_plan(task, trace.selected, owner_agent_id=router.incumbent_id)
 
 print(json.dumps({"trace": trace.to_dict(), "plan": plan.to_dict()}, indent=2))
