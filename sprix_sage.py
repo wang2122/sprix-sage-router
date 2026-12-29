@@ -26,6 +26,8 @@ from sprix_types import (
     RoutingTrace,
     Task,
 )
+from sprix_types import DirectionEvidence as DirectionEvidence
+from sprix_types import HumanDirection as HumanDirection
 
 
 def _clip(value: float, low: float = 0.0, high: float = 1.0) -> float:
@@ -126,6 +128,11 @@ class SAGERouter:
             agent_id for agent_id, reasons in hard_exclusions.items() if not reasons
         ]
         if not hard_eligible:
+            if task.direction is not None and any(
+                len(reasons) == 1 and reasons[0].startswith("direction_")
+                for reasons in hard_exclusions.values()
+            ):
+                raise RuntimeError("no eligible plan matches the current human direction")
             raise RuntimeError("no authorized and available agent can execute the task")
         eligible = self._prefilter_candidates(task, hard_eligible, bid_map, state)
         prefiltered = tuple(sorted(set(hard_eligible) - set(eligible)))
@@ -186,8 +193,27 @@ class SAGERouter:
         self,
         decision: RouteDecision,
         outcome: ExecutionOutcome | float | bool,
+        *,
+        task: Task | None = None,
+        observed_direction: DirectionEvidence | None = None,
     ) -> None:
         evidence = outcome if isinstance(outcome, ExecutionOutcome) else ExecutionOutcome(outcome)
+        if decision.direction_id is not None or (task is not None and task.direction is not None):
+            if task is None:
+                raise ValueError("pass the current task to verify human direction")
+            # A failed run may have no artifact. Never grant positive credit
+            # without a separate check of the combined result.
+            if (
+                evidence.success
+                or any(evidence.agent_scores.values())
+                or any(evidence.requirement_scores.values())
+                or any(evidence.pair_scores.values())
+                or evidence.actual_cost is not None
+                or evidence.actual_latency_ms is not None
+            ):
+                decision.validate_result(task, observed_direction)
+            elif decision.direction_id != task.direction_id:
+                raise ValueError("direction changed since routing")
         unknown_agents = set(evidence.agent_scores) - set(decision.agents)
         unknown_requirements = set(evidence.requirement_scores) - set(decision.assignments)
         selected_pairs = {
@@ -408,6 +434,8 @@ class SAGERouter:
         self._draw_cache = {}
 
     def _validate_state(self, task: Task, state: ExecutionState) -> None:
+        if state.direction_evidence and task.direction is None:
+            raise ValueError("direction evidence requires a task with human direction")
         requirement_names = {item.name for item in task.requirements}
         referenced_requirements = (
             set(state.completed_requirements)
@@ -421,6 +449,7 @@ class SAGERouter:
             set(state.active_agents)
             | set(state.failed_agents)
             | set(state.active_assignments.values())
+            | set(state.direction_evidence)
         ) - set(self.agents)
         if unknown_requirements:
             raise ValueError(f"unknown requirements in execution state: {sorted(unknown_requirements)}")
@@ -487,6 +516,9 @@ class SAGERouter:
         missing = sorted(task.required_permissions - agent.permissions)
         if missing:
             reasons.append(f"missing_permissions:{','.join(missing)}")
+        issue = task.direction_issue(state.direction_evidence.get(agent.agent_id))
+        if issue:
+            reasons.append(issue)
         return tuple(reasons)
 
     def _exclusion_reasons(
@@ -1074,6 +1106,7 @@ class SAGERouter:
         return RouteDecision(
             mode=mode,
             agents=team,
+            direction_id=task.direction_id,
             utility=utility,
             success_probability=probability,
             coverage=coverage,

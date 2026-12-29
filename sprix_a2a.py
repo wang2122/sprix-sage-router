@@ -8,10 +8,10 @@ route decision into an execution plan without transmitting any task.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping
 
-from sprix_sage import Agent, Mode, RouteDecision, Task
+from sprix_sage import Agent, HumanDirection, Mode, RouteDecision, Task
 
 
 @dataclass(frozen=True)
@@ -71,9 +71,10 @@ class ExecutionPlan:
     estimated_cost: float
     estimated_latency_ms: float
     rationale: str
+    direction: HumanDirection | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "task_id": self.task_id,
             "mode": self.mode.value,
             "owner_agent_id": self.owner_agent_id,
@@ -84,6 +85,10 @@ class ExecutionPlan:
             "estimated_latency_ms": self.estimated_latency_ms,
             "rationale": self.rationale,
         }
+        if self.direction is not None:
+            payload["direction_id"] = self.direction.reference(self.task_id)
+            payload["direction"] = self.direction.to_dict()
+        return payload
 
 
 def profile_from_agent_card(
@@ -156,6 +161,8 @@ def profile_from_agent_card(
 def execution_plan(task: Task, decision: RouteDecision) -> ExecutionPlan:
     """Convert a SAGE decision into a validated transport-neutral plan."""
 
+    if decision.direction_id != task.direction_id:
+        raise ValueError("direction changed since routing")
     if not decision.agents:
         raise ValueError("route decision must select at least one agent")
     requirement_by_name = {requirement.name: requirement for requirement in task.requirements}
@@ -195,4 +202,5 @@ def execution_plan(task: Task, decision: RouteDecision) -> ExecutionPlan:
         estimated_cost=decision.cost,
         estimated_latency_ms=decision.latency_ms,
         rationale=decision.explanation,
+        direction=task.direction,
     )

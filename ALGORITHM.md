@@ -27,6 +27,16 @@ The scalar `progress` field remains as a coarse compatibility signal. Checkpoint
 
 An agent is removed before ranking when it is unavailable, failed, or unauthorized. Cost and latency quotes are inflated by learned bid-fidelity posteriors and current load.
 
+If the task carries a human-approved direction, let \(D\) be its binding
+key-to-choice map and \(P_a\) the choices observed in agent \(a\)'s proposal.
+Before candidate pruning, require current task-bound evidence and
+\(P_a[k]=D[k]\) for every \(k\in\operatorname{dom}(D)\). Extra keys are free.
+This rule covers SELF, COLLABORATE and HANDOFF regardless of the reusable work
+fraction. It changes eligibility without adding a tunable penalty to utility.
+The same comparison applies to the merged result before positive feedback.
+The [integration guide](docs/INTEGRATION.md#preserve-human-decisions) describes
+the evidence supplied by the client and the limits of exact matching.
+
 After the hard filter, a deterministic quote-only prefilter retains the incumbent, active executors, and the highest-relevance peers up to `candidate_limit` (12 by default). This (O(n|R|)) pass bounds the expensive combinatorial search without using the learned route objective. Request-scoped caches memoize calibrated skill, risk-adjusted cost, and latency values. Candidate retrieval in a production registry should happen before this local prefilter.
 
 After a team has been formed, SAGE performs a second feasibility check using workload-sensitive team cost and DAG critical-path latency. A high learned score can never override permissions or availability. If no plan satisfies budget and deadline, the default API returns the least-violating authorized plan with `feasible=False` and explicit `constraint_violations`. Set `allow_degraded=False` for strict exception behavior. Degraded routing never relaxes permissions, failure state, or availability.

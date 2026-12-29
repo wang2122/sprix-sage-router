@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from dataclasses import dataclass, field
 from enum import Enum
+from types import MappingProxyType
 from typing import Mapping
 
 
@@ -12,6 +15,61 @@ class Mode(str, Enum):
     SELF = "self"
     COLLABORATE = "collaborate"
     HANDOFF = "handoff"
+
+
+def _nonblank(value: str) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _freeze_choices(choices: Mapping[str, str]) -> Mapping[str, str]:
+    if not isinstance(choices, Mapping) or any(
+        not _nonblank(key) or not _nonblank(value) for key, value in choices.items()
+    ):
+        raise ValueError("decision keys and choices must be non-empty strings")
+    return MappingProxyType(dict(choices))
+
+
+@dataclass(frozen=True)
+class HumanDirection:
+    """Current human-approved approach. Only named decisions are binding."""
+
+    revision: str
+    goal: str
+    rationale: str
+    decisions: Mapping[str, str]
+
+    def __post_init__(self) -> None:
+        if not all(_nonblank(value) for value in (self.revision, self.goal, self.rationale)):
+            raise ValueError("direction requires a revision, goal and rationale")
+        if not self.decisions:
+            raise ValueError("direction requires at least one binding decision")
+        object.__setattr__(self, "decisions", _freeze_choices(self.decisions))
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "revision": self.revision,
+            "goal": self.goal,
+            "rationale": self.rationale,
+            "decisions": dict(self.decisions),
+        }
+
+    def reference(self, task_id: str) -> str:
+        """Bind evidence to the exact task and brief, even if a revision is reused."""
+        payload = json.dumps([task_id, self.to_dict()], sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(payload.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class DirectionEvidence:
+    """Choices observed by the caller in a proposed plan or merged result."""
+
+    direction_id: str
+    choices: Mapping[str, str] = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not _nonblank(self.direction_id):
+            raise ValueError("direction evidence requires a direction_id")
+        object.__setattr__(self, "choices", _freeze_choices(self.choices))
 
 
 @dataclass(frozen=True)
@@ -46,8 +104,14 @@ class Task:
     coordination_overhead: float = 0.06
     context_transferability: float = 0.70
     replan_friction: float = 0.03
+    direction: HumanDirection | None = field(default=None, repr=False)
+    direction_id: str | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
+        if self.direction is not None:
+            if not _nonblank(self.task_id):
+                raise ValueError("a directed task requires a non-empty task_id")
+            object.__setattr__(self, "direction_id", self.direction.reference(self.task_id))
         if not self.requirements:
             raise ValueError("task must have at least one requirement")
         if not math.isfinite(self.value) or self.value <= 0:
@@ -70,6 +134,20 @@ class Task:
         ):
             raise ValueError("routing friction and overhead values must be non-negative")
         self._validate_dag()
+
+    def direction_issue(self, evidence: DirectionEvidence | None) -> str | None:
+        """Return a safe reason code without exposing the brief in routing logs."""
+        if self.direction is None:
+            return None
+        if evidence is None:
+            return "direction_missing"
+        if evidence.direction_id != self.direction_id:
+            return "direction_stale"
+        if not self.direction.decisions.keys() <= evidence.choices.keys():
+            return "direction_incomplete"
+        if any(evidence.choices[key] != value for key, value in self.direction.decisions.items()):
+            return "direction_conflict"
+        return None
 
     def _validate_dag(self) -> None:
         names = [item.name for item in self.requirements]
@@ -116,6 +194,7 @@ class ExecutionState:
     artifact_transferability: Mapping[str, float] = field(default_factory=dict)
     failed_agents: frozenset[str] = frozenset()
     failure_count: int = 0
+    direction_evidence: Mapping[str, DirectionEvidence] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         if self.progress is not None and not 0 <= self.progress <= 1:
@@ -201,12 +280,22 @@ class RouteDecision:
     constraint_violations: tuple[str, ...] = ()
     diagnostics: Mapping[str, float] = field(default_factory=dict)
     model_features: Mapping[str, float] = field(default_factory=dict, repr=False)
+    direction_id: str | None = None
+
+    def validate_result(self, task: Task, observed: DirectionEvidence | None) -> None:
+        """Check the current brief against evidence from the combined deliverable."""
+        if self.direction_id != task.direction_id:
+            raise ValueError("direction changed since routing")
+        issue = task.direction_issue(observed)
+        if issue:
+            raise ValueError(f"result failed human direction check: {issue}")
 
     def to_dict(self) -> dict[str, object]:
         """Return a stable, JSON-serializable representation for audit logs."""
 
         return {
             "mode": self.mode.value,
+            **({"direction_id": self.direction_id} if self.direction_id is not None else {}),
             "agents": list(self.agents),
             "utility": self.utility,
             "success_probability": self.success_probability,

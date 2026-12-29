@@ -44,6 +44,7 @@ SAGE is designed to sit above the [Agent2Agent (A2A) protocol](https://a2a-proto
 SAGE is deliberately narrow: **checkpoint-aware reconfiguration after execution has begun**.
 
 - **Concrete continuation value.** The router preserves completed requirements and combines in-flight completion, observed partial quality, current ownership, and artifact portability to estimate how much work each candidate must actually redo.
+- **Human decisions survive handoffs.** An optional [human direction brief](docs/INTEGRATION.md#preserve-human-decisions) keeps the goal, rationale and binding decisions available after planning is complete. The router checks proposals before ranking and supports a second check on the merged result.
 - **Comparable runtime actions.** SELF, COLLABORATE, and HANDOFF share one permission-, budget-, and deadline-constrained action space. Progress-masked and static-coalition baselines receive the same registry and limits.
 - **Requirement-conditioned evidence.** Reliability is tracked per agent and requirement instead of assuming that one reputation score transfers across skills.
 - **Trajectory-level falsification.** A separate evaluator replays checkpoints and scores artifact reuse, added cost, recovery latency, wasted work, and final quality without calling SAGE's switching equation.
@@ -85,6 +86,7 @@ Run the verification suite:
 
 ```bash
 python -m unittest -v
+python -m examples.human_direction
 python benchmark.py
 python benchmark_dynamic.py
 python benchmark_trust.py
@@ -139,7 +141,7 @@ router.record_outcome(
     decision,
     ExecutionOutcome(
         success=0.9,
-        requirement_scores={"planning": 0.95, "coding": 0.86},
+        requirement_scores={"coding": 0.86},  # Planning was completed before this route.
         actual_cost=0.19,
         actual_latency_ms=1450,
     ),
@@ -148,6 +150,19 @@ router.record_outcome(
 # Persist learned evidence after validated outcomes.
 snapshot = router.export_state()
 ```
+
+### When a project changes hands
+
+Suppose the original designer chose local search because customers work offline.
+The next agent can reuse every file and still propose a cloud index. Attach
+`HumanDirection` to the task and supply reviewed choices for each candidate in
+`ExecutionState.direction_evidence`. SAGE can then reject the cloud proposal
+while leaving the choice of local search engine open. The
+[runnable example](examples/human_direction.py) also catches a release that
+breaks the agreed plug-in interface after a compliant proposal.
+
+The integration supplies the evidence. SAGE compares explicit choices and
+cannot infer a person's intent from chat or verify a deliverable on its own.
 
 ## A2A integration
 
