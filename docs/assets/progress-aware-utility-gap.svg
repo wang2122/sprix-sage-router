@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520" role="img" aria-labelledby="title desc">
 <title id="title">Utility across in-flight progress</title>
-<desc id="desc">Progress-aware SAGE utility rises above an otherwise identical progress-masked baseline as in-flight completion increases from zero to ninety percent in a controlled synthetic intervention.</desc>
+<desc id="desc">Mean utility of progress-aware and masked SAGE at ten in-flight completion fractions from zero to ninety percent.</desc>
 <rect width="900" height="520" fill="#ffffff"/>
 <text x="88" y="34" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#172033">Checkpoint-aware continuation value</text>
-<text x="88" y="56" font-family="Arial, sans-serif" font-size="13" fill="#586174">Controlled synthetic intervention; mean over five seeds</text>
+<text x="88" y="56" font-family="Arial, sans-serif" font-size="13" fill="#586174">Controlled synthetic intervention · seeds = 5</text>
 <line x1="88" y1="438.0" x2="868" y2="438.0" stroke="#dfe4ec" stroke-width="1"/>
 <text x="76" y="442.0" text-anchor="end" font-family="Arial, sans-serif" font-size="12" fill="#586174">0.60</text>
 <line x1="88" y1="346.0" x2="868" y2="346.0" stroke="#dfe4ec" stroke-width="1"/>

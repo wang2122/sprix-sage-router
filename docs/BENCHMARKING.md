@@ -4,7 +4,7 @@ The repository has three deterministic synthetic studies with separate
 questions and JSON schemas.  None is a public benchmark or evidence of
 production superiority.
 
-## 1. Checkpoint trajectory replay
+## 1. Checkpoint replay
 
 ```bash
 python benchmark_dynamic.py
@@ -16,14 +16,17 @@ python benchmark_dynamic.py \
   --svg progress-curve.svg
 ```
 
-`benchmark_dynamic_evaluator.py` does not call SAGE scoring helpers.  A
-checkpoint contains:
+Each event starts from one sampled checkpoint. The simulator estimates the
+remaining work for one recovery decision per policy. It does not run a live
+agent or follow the new branch through later decisions. The evaluator in
+`benchmark_dynamic_evaluator.py` uses its own scoring rules. The checkpoint
+records four kinds of state.
 
-- completed DAG artifacts with producer, quality, and portability;
-- one in-flight requirement with owner, completed fraction, partial quality,
-  and portability;
-- elapsed cost and latency;
-- active route and optional failure evidence.
+- Completed DAG artifacts with producer, quality and portability
+- One in-flight requirement with owner, completed fraction, partial quality
+  and portability
+- Elapsed cost and latency
+- Active route and optional failure evidence
 
 For a retained owner, the evaluator reuses all completed in-flight work.  For
 a new owner, it reuses only the portable fraction and executes the remainder.
@@ -31,27 +34,75 @@ That concrete remaining work drives added cost and recovery latency.  Final
 quality uses a weighted geometric mean plus a bottleneck term, and pair
 compatibility is multiplicative.  No scalar-progress handoff equation is used.
 
-The common action space includes:
+The suite compares seven policies.
 
-- progress-aware SAGE;
-- identical SAGE with in-flight progress masked to zero;
-- always continue and always hand off;
-- static greedy team formation;
-- bounded static coalition/assignment enumeration with DAG-edge cost;
-- a hidden-state dynamic oracle upper bound.
+- Progress-aware SAGE
+- Identical SAGE with in-flight progress masked to zero
+- Continue when available
+- Hand off when available
+- Static greedy team formation
+- Bounded static coalition and assignment enumeration with DAG-edge cost
+- A hidden-state oracle that prefers feasible plans
 
-Default trajectory results are mean ± population standard deviation over five
-seeds and 200 trajectories per seed:
+The JSON format remains schema 1. Compare runs with the same `evaluator`
+identifier. Version `checkpoint_artifact_v2` applies the following rules.
+
+- Every policy excludes failed, unavailable and unauthorized agents. The
+  evaluator rejects illegal teams before scoring. Failure of the incumbent
+  forces a single-peer handoff. The `always_continue` and `static_greedy`
+  baselines then use the same visible peer ranking as `always_handoff`. If
+  only the incumbent is eligible, the latter continues. The default sample
+  has 138 incumbent failures out of 1,000 events.
+- All teams have at most three members. Collaboration includes the incumbent
+  even when it only coordinates. Enumerated plans cover idle coordinators and
+  charge every selected agent. The oracle maximizes realized utility among
+  feasible plans, or among all legal plans if none are feasible. A plan that
+  violates a resource limit can outscore a feasible plan on raw utility.
+- All strategies receive the original limits minus sunk cost and elapsed
+  time. An exhausted checkpoint raises an error. Estimates can still miss
+  deadlines because each policy uses its own forecasting model.
+
+The default full-pool results report the mean and population standard
+deviation across five seed means with 200 checkpoints per seed.
 
 | Strategy | Utility | Added cost / budget | Recovery latency / deadline | Wasted work | Switch rate | Deadline miss |
 |---|---:|---:|---:|---:|---:|---:|
-| **Progress-aware SAGE** | **0.298 ± 0.021** | **0.191 ± 0.006** | 0.425 ± 0.015 | **0.059 ± 0.004** | 58.4% | **23.3%** |
-| Progress-masked SAGE | 0.291 ± 0.021 | 0.204 ± 0.005 | 0.434 ± 0.018 | 0.104 ± 0.010 | 80.1% | 23.6% |
-| Always continue | 0.085 ± 0.025 | 0.159 ± 0.005 | 0.627 ± 0.036 | 0.017 ± 0.003 | 0.0% | 34.4% |
-| Always hand off | 0.290 ± 0.017 | 0.237 ± 0.008 | 0.508 ± 0.034 | 0.130 ± 0.010 | 100.0% | 30.5% |
-| Static greedy team | 0.239 ± 0.031 | 0.248 ± 0.009 | 0.541 ± 0.035 | 0.080 ± 0.007 | 63.4% | 27.7% |
-| Static coalition enumeration | 0.286 ± 0.026 | 0.265 ± 0.005 | 0.487 ± 0.034 | 0.104 ± 0.004 | 94.0% | 27.4% |
-| Hidden-state dynamic oracle | 0.375 ± 0.019 | 0.243 ± 0.010 | **0.409 ± 0.014** | 0.085 ± 0.005 | 90.0% | 19.6% |
+| Progress-aware SAGE | 0.296 ± 0.021 | 0.189 ± 0.006 | 0.425 ± 0.015 | 0.058 ± 0.004 | 57.8% | 23.4% |
+| Progress-masked SAGE | 0.288 ± 0.019 | 0.200 ± 0.007 | 0.433 ± 0.019 | 0.102 ± 0.010 | 79.4% | 23.7% |
+| Continue if available | 0.211 ± 0.020 | 0.140 ± 0.004 | 0.472 ± 0.021 | 0.017 ± 0.003 | 13.8% | 28.1% |
+| Hand off if available | 0.290 ± 0.017 | 0.237 ± 0.007 | 0.508 ± 0.033 | 0.130 ± 0.010 | 100.0% | 30.5% |
+| Static greedy team | 0.296 ± 0.017 | 0.234 ± 0.011 | 0.456 ± 0.018 | 0.080 ± 0.007 | 68.9% | 26.0% |
+| Static coalition enumeration | 0.326 ± 0.017 | 0.270 ± 0.010 | 0.465 ± 0.022 | 0.115 ± 0.005 | 95.5% | 26.7% |
+| Feasibility-first oracle | 0.385 ± 0.020 | 0.254 ± 0.010 | 0.411 ± 0.015 | 0.090 ± 0.006 | 94.1% | 19.6% |
+
+### Agent pool sensitivity
+
+Run `python benchmark_dynamic.py --json dynamic-results.json` to reproduce
+this table. The full pool is under `trajectory_replay` and four subsets under
+`pool_sensitivity`. Each pool sees the same checkpoints regenerated from the
+same seeds. The core includes the generalist and reviewer so secure tasks have
+a replacement even after an incumbent failure. Each additional specialist is
+tested separately. The full pool combines all three.
+
+For each seed, subtract the baseline's mean utility from progress-aware
+SAGE's mean utility on the same events. The table reports the mean and
+population standard deviation of these five paired differences. Positive
+values favor progress-aware SAGE. These spreads describe seed variation and
+do not establish statistical significance.
+
+| Pool | Aware − masked | Aware − static coalition |
+|---|---:|---:|
+| Core | −0.0015 ± 0.0021 | +0.0039 ± 0.0058 |
+| Core + coder | +0.0012 ± 0.0048 | −0.0035 ± 0.0040 |
+| Core + researcher | −0.0010 ± 0.0016 | +0.0083 ± 0.0048 |
+| Core + vision | +0.0044 ± 0.0041 | −0.0228 ± 0.0050 |
+| Full | +0.0072 ± 0.0080 | −0.0305 ± 0.0054 |
+
+The measured ranking changes with the pool. In the full registry, static
+coalition enumeration leads on utility, while SAGE uses less additional
+budget, wastes less work and misses fewer deadlines. This study uses
+synthetic agent profiles and shared scenarios, so it cannot establish how a
+new registry will behave.
 
 ### Controlled progress intervention
 
