@@ -38,7 +38,7 @@ Repository = "https://github.com/wang2122/sprix-sage-router"
 Issues = "https://github.com/wang2122/sprix-sage-router/issues"
 
 [tool.setuptools]
-py-modules = ["sprix_sage", "sprix_learning", "sprix_types", "sprix_a2a"]
+py-modules = ["sprix_sage", "sprix_learning", "sprix_types", "sprix_a2a", "sprix_history"]
 
 [tool.ruff]
 line-length = 110
@@ -54,6 +54,7 @@ files = [
   "sprix_learning.py",
   "sprix_types.py",
   "sprix_a2a.py",
+  "sprix_history.py",
   "benchmark.py",
   "benchmark_evaluator.py",
   "benchmark_dynamic.py",

@@ -161,8 +161,25 @@ while leaving the choice of local search engine open. The
 [runnable example](examples/human_direction.py) also catches a release that
 breaks the agreed plug-in interface after a compliant proposal.
 
-The integration supplies the evidence. SAGE compares explicit choices and
-cannot infer a person's intent from chat or verify a deliverable on its own.
+### Recover direction from a conversation
+
+Run the offline extractor on a chronological JSON or JSONL transcript.
+
+```bash
+python -m sprix_history examples/handoff_history.jsonl
+python -m examples.history_handoff
+```
+
+The [sample conversation](examples/handoff_history.jsonl) contains three
+corrections. The person chooses local search, puts compatibility testing
+before UI work and keeps the v1 plug-in API. The assistant proposes cloud
+search again at the end. Its suggestion leaves the human decisions intact.
+
+`extract_direction` returns a draft with current choices, reasons, earlier
+decisions and unresolved feedback. The [history guide](docs/HISTORY.md)
+explains how to review the draft, make the execution order binding and use
+an optional model for indirect wording. The application still has to inspect
+proposals and the final deliverable independently.
 
 ## A2A integration
 
@@ -244,6 +261,7 @@ All three CLIs support deterministic seeds and JSON output. Exact commands, sche
 | `sprix_learning.py` | Configurable online model and Beta beliefs |
 | `sprix_types.py` | Validated tasks, agents, bids, outcomes, decisions, and traces |
 | `sprix_a2a.py` | Safe Agent Card normalization and transport-neutral execution plans |
+| `sprix_history.py` | Offline conversation extraction, correction history and optional model callback |
 | `ALGORITHM.md` | Formal objective, search, credit assignment, and limitations |
 | `demo.py` | Readable end-to-end routing example |
 | `examples/` | A2A planning, failure recovery, and persistence examples |

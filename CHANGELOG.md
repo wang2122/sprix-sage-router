@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Direction from conversation history
+
+- Extract current decisions, execution order, human corrections and reasons
+  from an ordered project transcript. Keep source turns and withdrawn
+  decisions in a local review log. Add an offline CLI, an optional model
+  callback, and a Chinese handoff example with independently scored proposals.
+
 ### Human direction during handoff
 
 - Add optional task-bound human decisions, per-agent proposal checks and
