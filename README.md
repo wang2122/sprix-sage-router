@@ -170,19 +170,25 @@ The current prototype intentionally does not transmit tasks, authenticate endpoi
 
 The repository separates three questions instead of treating one synthetic table as proof of the whole system.
 
-### Mid-execution trajectory replay
+### Mid-execution checkpoint replay
 
-`benchmark_dynamic.py` replays 1,000 checkpoints over five seeds. The independent evaluator scores concrete artifact portability and remaining work; it never calls the router's switch-loss code. Every policy receives the same registry, action space, budget, and deadline.
+`benchmark_dynamic.py` samples 1,000 synthetic checkpoints over five seeds and scores one recovery choice per policy at each checkpoint. All policies share a three-agent limit, an eligible pool and the remaining resources. The separate evaluator scores artifact reuse and remaining work. The full registry contains five agents.
 
 | Strategy | Utility | Added cost / budget | Recovery latency / deadline | Wasted work | Switch rate | Deadline miss |
 |---|---:|---:|---:|---:|---:|---:|
-| **Progress-aware SAGE** | **0.298 ± 0.021** | **0.191 ± 0.006** | 0.425 ± 0.015 | **0.059 ± 0.004** | 58.4% | **23.3%** |
-| Progress-masked SAGE | 0.291 ± 0.021 | 0.204 ± 0.005 | 0.434 ± 0.018 | 0.104 ± 0.010 | 80.1% | 23.6% |
-| Always continue | 0.085 ± 0.025 | 0.159 ± 0.005 | 0.627 ± 0.036 | 0.017 ± 0.003 | 0.0% | 34.4% |
-| Always hand off | 0.290 ± 0.017 | 0.237 ± 0.008 | 0.508 ± 0.034 | 0.130 ± 0.010 | 100.0% | 30.5% |
-| Static greedy team | 0.239 ± 0.031 | 0.248 ± 0.009 | 0.541 ± 0.035 | 0.080 ± 0.007 | 63.4% | 27.7% |
-| Static coalition enumeration | 0.286 ± 0.026 | 0.265 ± 0.005 | 0.487 ± 0.034 | 0.104 ± 0.004 | 94.0% | 27.4% |
-| Hidden-state dynamic oracle | 0.375 ± 0.019 | 0.243 ± 0.010 | **0.409 ± 0.014** | 0.085 ± 0.005 | 90.0% | 19.6% |
+| Progress-aware SAGE | 0.296 ± 0.021 | 0.189 ± 0.006 | 0.425 ± 0.015 | 0.058 ± 0.004 | 57.8% | 23.4% |
+| Progress-masked SAGE | 0.288 ± 0.019 | 0.200 ± 0.007 | 0.433 ± 0.019 | 0.102 ± 0.010 | 79.4% | 23.7% |
+| Continue if available | 0.211 ± 0.020 | 0.140 ± 0.004 | 0.472 ± 0.021 | 0.017 ± 0.003 | 13.8% | 28.1% |
+| Hand off if available | 0.290 ± 0.017 | 0.237 ± 0.007 | 0.508 ± 0.033 | 0.130 ± 0.010 | 100.0% | 30.5% |
+| Static greedy team | 0.296 ± 0.017 | 0.234 ± 0.011 | 0.456 ± 0.018 | 0.080 ± 0.007 | 68.9% | 26.0% |
+| Static coalition enumeration | 0.326 ± 0.017 | 0.270 ± 0.010 | 0.465 ± 0.022 | 0.115 ± 0.005 | 95.5% | 26.7% |
+| Feasibility-first oracle | 0.385 ± 0.020 | 0.254 ± 0.010 | 0.411 ± 0.015 | 0.090 ± 0.006 | 94.1% | 19.6% |
+
+Static coalition enumeration scores higher utility than progress-aware SAGE in
+this pool. SAGE wastes less work and misses fewer deadlines. The paired utility
+difference between progress-aware and masked SAGE ranges from −0.0015 to
++0.0072 across [five agent pools](docs/BENCHMARKING.md#agent-pool-sensitivity).
+The sign depends on which agents are available.
 
 The controlled intervention holds task, agents, difficulty, artifact portability, budget, and deadline fixed while changing only in-flight completion from 0.0 to 0.9. Progress-aware minus progress-masked utility grows from `0.0000` to `+0.0684`; the complete ten-point curve is emitted in JSON.
 

@@ -37,6 +37,19 @@ audit dynamic task reallocation, recovery scheduling, checkpoint migration,
 workflow replanning, and multi-robot literature beyond the representative
 sources above.
 
+## Evaluating checkpoint policies
+
+[RouteMatrix (Yan et al., December 2026)](https://arxiv.org/abs/2612.09311)
+reports that model pool composition changes router rankings on coding tasks.
+The [pool sensitivity study](docs/BENCHMARKING.md#agent-pool-sensitivity)
+varies one specialist at a time while reusing the same synthetic checkpoints.
+It does not replicate the paper's real agent runs.
+
+[The Replay Gap (Gonuguntla, August 2026)](https://arxiv.org/abs/2608.08239)
+uses branching rollouts to study how a model switch changes subsequent actions.
+SAGE estimates a single recovery choice at a sampled checkpoint. Measuring
+later action divergence would require independent continuations of each branch.
+
 ## Evidence boundary
 
 The checked-in evaluators are deterministic synthetic environments authored by

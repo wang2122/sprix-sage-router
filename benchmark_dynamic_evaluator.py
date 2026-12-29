@@ -16,6 +16,8 @@ from typing import Mapping
 from benchmark_evaluator import HIDDEN_AGENTS, PAIR_COMPATIBILITY
 from sprix_types import Agent, Mode, Requirement, Task
 
+MAX_TEAM_SIZE = 3
+
 
 @dataclass(frozen=True)
 class Artifact:
@@ -122,10 +124,28 @@ def _weighted_geometric_mean(
 
 def _validate_plan(
     task: Task,
+    mode: Mode,
     agents: tuple[str, ...],
     assignments: Mapping[str, str],
+    advertised: Mapping[str, Agent],
     checkpoint: ExecutionCheckpoint,
 ) -> tuple[Requirement, ...]:
+    if not 1 <= len(agents) <= MAX_TEAM_SIZE or len(set(agents)) != len(agents):
+        raise ValueError("invalid recovery team size or duplicate members")
+    if len(agents) > 1:
+        if mode != Mode.COLLABORATE or "generalist" not in agents:
+            raise ValueError("collaboration must retain the incumbent")
+    elif mode != (Mode.SELF if agents[0] == "generalist" else Mode.HANDOFF):
+        raise ValueError("single-agent recovery mode does not match the executor")
+    for agent_id in agents:
+        agent = advertised.get(agent_id)
+        if (
+            agent is None
+            or agent_id in checkpoint.failed_agents
+            or agent.availability <= 0
+            or not task.required_permissions.issubset(agent.permissions)
+        ):
+            raise ValueError(f"ineligible recovery agent: {agent_id}")
     remaining = tuple(
         item
         for item in task.requirements
@@ -136,8 +156,6 @@ def _validate_plan(
         raise ValueError("assignments must cover every remaining requirement exactly once")
     if set(assignments.values()) - set(agents):
         raise ValueError("assignments reference an agent outside the selected team")
-    if not agents:
-        raise ValueError("a recovery plan must select at least one agent")
     return remaining
 
 
@@ -152,7 +170,7 @@ def evaluate_recovery(
 ) -> DynamicResult:
     """Score a recovery plan from artifact reuse and remaining execution work."""
 
-    remaining = _validate_plan(task, agents, assignments, checkpoint)
+    remaining = _validate_plan(task, mode, agents, assignments, advertised, checkpoint)
     total_weight = sum(item.weight for item in task.requirements)
     switched = mode != checkpoint.active_mode or set(agents) != set(checkpoint.active_agents)
 
@@ -164,15 +182,10 @@ def evaluate_recovery(
     wasted_work = 0.0
     for requirement in remaining:
         agent_id = assignments[requirement.name]
-        failed = agent_id in checkpoint.failed_agents
-        new_score = (
-            0.01
-            if failed
-            else latent_requirement_score(agent_id, requirement, difficulty)
-        )
+        new_score = latent_requirement_score(agent_id, requirement, difficulty)
         reused_fraction = 0.0
         if requirement.name == checkpoint.inflight_requirement:
-            if agent_id == checkpoint.inflight_agent and not failed:
+            if agent_id == checkpoint.inflight_agent:
                 reused_fraction = checkpoint.inflight_fraction
             else:
                 reused_fraction = (
@@ -231,14 +244,12 @@ def evaluate_recovery(
     for agent_id in agents:
         hidden = HIDDEN_AGENTS[agent_id]
         startup_fraction = 0.04 if agent_id in active else 0.20
-        failure_multiplier = 2.5 if agent_id in checkpoint.failed_agents else 1.0
         added_cost += (
             advertised[agent_id].cost
             * (
                 startup_fraction * hidden.startup_cost_multiplier
                 + 0.80 * hidden.work_cost_multiplier * workload[agent_id] ** 0.84
             )
-            * failure_multiplier
         )
 
     finish: dict[str, float] = {
@@ -278,7 +289,6 @@ def evaluate_recovery(
                     communication_edges.add((dependency_agent, agent_id))
             start = max(dependency_ready + transfer_delay, agent_ready[agent_id])
             hidden = HIDDEN_AGENTS[agent_id]
-            failure_multiplier = 3.0 if agent_id in checkpoint.failed_agents else 1.0
             duration = (
                 45.0
                 + advertised[agent_id].latency_ms
@@ -289,7 +299,7 @@ def evaluate_recovery(
                     * remaining_fraction[requirement.name]
                 )
                 ** 0.74
-            ) * failure_multiplier
+            )
             finish[requirement.name] = start + duration
             agent_ready[agent_id] = finish[requirement.name]
             pending.pop(requirement.name)

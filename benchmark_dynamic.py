@@ -1,10 +1,9 @@
 """Deterministic benchmark for checkpoint-aware mid-execution rerouting.
 
-The suite has two parts.  A controlled progress intervention varies only the
-fraction of one in-flight requirement that is complete.  A trajectory replay
-suite samples completed DAG nodes, concrete artifact portability, sunk
-resources, and failures.  Every strategy is scored by the separate
-``benchmark_dynamic_evaluator`` module.
+The controlled intervention varies the completed fraction of one in-flight
+requirement. The replay study samples completed DAG nodes, artifact portability,
+sunk resources and failures. Every pool sees the same checkpoints. The separate
+``benchmark_dynamic_evaluator`` module scores the resulting recovery plans.
 """
 
 from __future__ import annotations
@@ -33,6 +32,7 @@ from benchmark import (
     visible_score,
 )
 from benchmark_dynamic_evaluator import (
+    MAX_TEAM_SIZE,
     Artifact,
     DynamicResult,
     ExecutionCheckpoint,
@@ -102,26 +102,14 @@ def _remaining_task(case: DynamicCase) -> Task:
         for item in case.task.requirements
         if item.name not in completed
     )
-    remaining_budget = max(0.015, case.task.budget - case.checkpoint.elapsed_cost)
-    remaining_deadline = max(
-        120.0,
-        case.task.deadline_ms - case.checkpoint.elapsed_latency_ms,
-    )
-    return replace(
-        case.task,
-        requirements=requirements,
-        budget=remaining_budget,
-        deadline_ms=remaining_deadline,
-        progress=0.0,
-    )
+    return replace(_routing_task(case), requirements=requirements)
 
 
 def _routing_task(case: DynamicCase) -> Task:
-    remaining_budget = max(0.015, case.task.budget - case.checkpoint.elapsed_cost)
-    remaining_deadline = max(
-        120.0,
-        case.task.deadline_ms - case.checkpoint.elapsed_latency_ms,
-    )
+    remaining_budget = case.task.budget - case.checkpoint.elapsed_cost
+    remaining_deadline = case.task.deadline_ms - case.checkpoint.elapsed_latency_ms
+    if remaining_budget <= 0 or remaining_deadline <= 0:
+        raise ValueError("checkpoint has exhausted its budget or deadline")
     return replace(
         case.task,
         budget=remaining_budget,
@@ -176,22 +164,20 @@ def _execution_state(
 def _all_visible_plans(
     task: Task,
     agents: list[Agent],
-    max_team_size: int = 3,
 ) -> Iterable[Plan]:
     allowed = sorted(agent.agent_id for agent in eligible_agents(task, agents))
     requirement_names = tuple(item.name for item in task.requirements)
-    for size in range(1, min(max_team_size, len(allowed)) + 1):
+    for size in range(1, min(MAX_TEAM_SIZE, len(allowed)) + 1):
         for team in combinations(allowed, size):
             # Match SAGE's public action space: multi-agent collaboration keeps
             # the incumbent; otherwise the action is a single-agent handoff.
             if size > 1 and "generalist" not in team:
                 continue
             for owners in product(team, repeat=len(requirement_names)):
-                used = tuple(agent_id for agent_id in team if agent_id in owners)
-                if len(used) != size:
-                    continue
+                # A selected coordinator can have no assigned requirement.
+                # SAGE still charges startup costs for all selected members.
                 assignments = dict(zip(requirement_names, owners))
-                yield Plan(plan_mode(used), used, assignments)
+                yield Plan(plan_mode(team), team, assignments)
 
 
 def _communication_edges(task: Task, assignments: Mapping[str, str]) -> int:
@@ -261,8 +247,6 @@ def _dynamic_oracle_plan(
 ) -> Plan:
     candidates: list[tuple[DynamicResult, Plan]] = []
     for plan in _all_visible_plans(remaining_task, agents):
-        if set(plan.agents) & set(case.checkpoint.failed_agents):
-            continue
         result = evaluate_recovery(
             case.task,
             case.difficulty,
@@ -292,17 +276,36 @@ def plans_for_case(
     agent_map = {agent.agent_id: agent for agent in agents}
     routing_task = _routing_task(case)
     remaining_task = _remaining_task(case)
+    # Keep the complete registry for validating historical checkpoint owners.
+    # Quote-based baselines and the oracle only see eligible future executors.
+    available = [
+        agent
+        for agent in eligible_agents(remaining_task, agents)
+        if agent.agent_id not in case.checkpoint.failed_agents
+    ]
+    if not available:
+        raise RuntimeError("no eligible recovery agent")
+    handoff = _handoff_plan(remaining_task, available, agent_map)
+    if any(agent.agent_id == "generalist" for agent in available):
+        continuation = _continue_plan(remaining_task)
+        greedy = greedy_team_plan(remaining_task, available, agent_map, max_team_size=MAX_TEAM_SIZE)
+        if len(greedy.agents) > 1 and "generalist" not in greedy.agents:
+            # The static helper drops idle members, including the coordinator.
+            greedy = replace(greedy, agents=("generalist", *greedy.agents))
+    else:
+        # With no incumbent, the only legal action is a single-peer handoff.
+        continuation = greedy = handoff
     aware_router = SAGERouter(
         agents,
         "generalist",
-        max_collaborators=3,
+        max_collaborators=MAX_TEAM_SIZE - 1,
         beam_width=10,
         exploration=False,
     )
     masked_router = SAGERouter(
         agents,
         "generalist",
-        max_collaborators=3,
+        max_collaborators=MAX_TEAM_SIZE - 1,
         beam_width=10,
         exploration=False,
     )
@@ -317,14 +320,14 @@ def plans_for_case(
     return {
         "progress_aware": Plan(aware.mode, aware.agents, aware.assignments),
         "progress_masked": Plan(masked.mode, masked.agents, masked.assignments),
-        "always_continue": _continue_plan(remaining_task),
-        "always_handoff": _handoff_plan(remaining_task, agents, agent_map),
-        "static_greedy": greedy_team_plan(remaining_task, agents, agent_map),
-        "static_coalition": static_coalition_plan(remaining_task, agents, agent_map),
+        "always_continue": continuation,
+        "always_handoff": handoff,
+        "static_greedy": greedy,
+        "static_coalition": static_coalition_plan(remaining_task, available, agent_map),
         "dynamic_oracle": _dynamic_oracle_plan(
             case,
             remaining_task,
-            agents,
+            available,
             agent_map,
         ),
     }
@@ -471,11 +474,14 @@ def _average_metrics(row: Mapping[str, float], count: int) -> dict[str, float]:
 def simulate_trajectories(
     seed: int,
     trajectories: int,
+    *,
+    agents: list[Agent] | None = None,
 ) -> tuple[dict[str, dict[str, float]], dict[str, Counter[str]]]:
     if trajectories <= 0:
         raise ValueError("trajectories must be positive")
     rng = random.Random(seed)
-    agents = make_agents()
+    if agents is None:
+        agents = make_agents()
     metrics = {name: _empty_metrics() for name in DYNAMIC_STRATEGIES}
     modes: dict[str, Counter[str]] = {
         name: Counter() for name in DYNAMIC_STRATEGIES
@@ -499,10 +505,14 @@ def _summarize(values: list[float]) -> dict[str, float]:
 def summarize_trajectories(
     seeds: tuple[int, ...] = DEFAULT_SEEDS,
     trajectories_per_seed: int = 200,
+    *,
+    agents: list[Agent] | None = None,
 ) -> dict[str, object]:
     if not seeds:
         raise ValueError("at least one trajectory seed is required")
-    runs = [simulate_trajectories(seed, trajectories_per_seed) for seed in seeds]
+    if agents is None:
+        agents = make_agents()
+    runs = [simulate_trajectories(seed, trajectories_per_seed, agents=agents) for seed in seeds]
     strategies = {
         name: {
             metric: _summarize([run[0][name][metric] for run in runs])
@@ -518,9 +528,19 @@ def summarize_trajectories(
             mode_mix[name].update(counts)
     return {
         "seeds": list(seeds),
+        "agent_ids": [agent.agent_id for agent in agents],
         "trajectories_per_seed": trajectories_per_seed,
         "total_trajectories": len(seeds) * trajectories_per_seed,
         "strategies": strategies,
+        "aware_minus_baseline_utility": {
+            name: _summarize(
+                [
+                    metrics["progress_aware"]["utility"] - metrics[name]["utility"]
+                    for metrics, _ in runs
+                ]
+            )
+            for name in ("progress_masked", "static_coalition")
+        },
         "mode_mix": {
             name: dict(sorted(counts.items())) for name, counts in mode_mix.items()
         },
@@ -590,10 +610,23 @@ def summarize_dynamic_suite(
     trajectories_per_seed: int = 200,
     sweep_cases_per_seed: int = 40,
 ) -> dict[str, object]:
+    # Keep two secure-capable agents so a failed incumbent always has a legal
+    # replacement. Regenerate the same checkpoints from the same seeds.
+    agents = make_agents()
+    core = [agent for agent in agents if agent.agent_id in {"generalist", "reviewer"}]
+    pools = {"core": core}
+    for agent in agents:
+        if agent not in core:
+            pools[f"core_plus_{agent.agent_id}"] = [*core, agent]
     return {
         "schema_version": 1,
-        "evaluator": "checkpoint_artifact_v1",
-        "trajectory_replay": summarize_trajectories(seeds, trajectories_per_seed),
+        "evaluator": "checkpoint_artifact_v2",
+        "max_team_size": MAX_TEAM_SIZE,
+        "trajectory_replay": summarize_trajectories(seeds, trajectories_per_seed, agents=agents),
+        "pool_sensitivity": {
+            name: summarize_trajectories(seeds, trajectories_per_seed, agents=pool)
+            for name, pool in pools.items()
+        },
         "progress_intervention": summarize_progress_sweep(seeds, sweep_cases_per_seed),
         "scope": (
             "synthetic falsification study; not evidence of production or "
@@ -635,10 +668,10 @@ def write_progress_svg(summary: Mapping[str, object], path: Path) -> None:
     lines = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520" role="img" aria-labelledby="title desc">',
         '<title id="title">Utility across in-flight progress</title>',
-        '<desc id="desc">Progress-aware SAGE utility rises above an otherwise identical progress-masked baseline as in-flight completion increases from zero to ninety percent in a controlled synthetic intervention.</desc>',
+        '<desc id="desc">Mean utility of progress-aware and masked SAGE at ten in-flight completion fractions from zero to ninety percent.</desc>',
         '<rect width="900" height="520" fill="#ffffff"/>',
         '<text x="88" y="34" font-family="Arial, sans-serif" font-size="22" font-weight="700" fill="#172033">Checkpoint-aware continuation value</text>',
-        '<text x="88" y="56" font-family="Arial, sans-serif" font-size="13" fill="#586174">Controlled synthetic intervention; mean over five seeds</text>',
+        f'<text x="88" y="56" font-family="Arial, sans-serif" font-size="13" fill="#586174">Controlled synthetic intervention · seeds = {len(intervention["seeds"])}</text>',
     ]
     for index in range(5):
         value = y_min + (y_max - y_min) * index / 4
@@ -718,6 +751,12 @@ def run_suite(
             f"       {values['switch_rate']['mean']:5.1f}%"
             f"       {values['deadline_miss']['mean']:5.1f}%"
         )
+    pools = summary["pool_sensitivity"]
+    assert isinstance(pools, dict)
+    print("pool sensitivity: paired mean utility difference (aware minus masked)")
+    for pool_name, replay in {"full": trajectory, **pools}.items():
+        delta = replay["aware_minus_baseline_utility"]["progress_masked"]
+        print(f"{pool_name:21s} {delta['mean']:+.4f} +/- {delta['population_stddev']:.4f}")
     intervention = summary["progress_intervention"]
     assert isinstance(intervention, dict)
     print("progress intervention: aware-minus-masked utility")

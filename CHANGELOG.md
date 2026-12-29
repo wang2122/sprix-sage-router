@@ -14,6 +14,10 @@
 
 ### Focused research evaluation
 
+- Correct the dynamic benchmark's failure filters, team-size limits,
+  coordinator eligibility and remaining resources. Recompute the published
+  tables with `checkpoint_artifact_v2` and add paired comparisons across
+  five agent pools. The full-pool static coalition now leads SAGE on utility.
 - add a controlled progress intervention and 1,000-event trajectory replay
   with progress-masked, always-continue, always-handoff, static greedy,
   static-coalition, and dynamic-oracle baselines;
