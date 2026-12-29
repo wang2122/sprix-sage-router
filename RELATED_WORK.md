@@ -28,7 +28,17 @@ agents**.
 - [Zhang et al., IntentFlux and StateForge, September 2026](https://arxiv.org/abs/2609.32520)
   study how superseded instructions affect multi-turn execution. SAGE accepts a
   versioned brief from the application. Updating it invalidates old proposals.
-  Recovering the active instructions from dialogue remains a separate problem.
+  The [history extractor](docs/HISTORY.md) now drafts the active instructions
+  from a scoped dialogue and keeps superseded decisions in a local log.
+- [Zhou et al., TellOnce, October 2026 revision](https://arxiv.org/abs/2606.13174)
+  study how user corrections can guide later agent actions. SAGE keeps a
+  correction tied to the preceding assistant turn when available and lets the
+  client carry the corrected decision into proposal and result checks. Its
+  scope is the supplied project history.
+- [Fan et al., StateMemBench, December 2026 revision](https://arxiv.org/abs/2608.19652)
+  distinguish recall of past information from identifying the currently
+  valid state. SAGE tests replacement, withdrawal and later reversion to an
+  earlier choice. These tests do not measure performance on StateMemBench.
 - [Chen et al., December 2026](https://arxiv.org/abs/2612.04274) found no
   consistently superior handoff format across their task sets. Local subtask
   checks can miss a violation in the combined plan. SAGE exposes an explicit

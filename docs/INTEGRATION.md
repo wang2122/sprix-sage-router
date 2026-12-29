@@ -45,6 +45,10 @@ The returned `AgentCardProfile` retains card metadata for audit logs and exposes
 
 ## Preserve human decisions
 
+If the direction is recorded in a project conversation, start with
+[extracting the current decisions](HISTORY.md). The resulting
+`HumanDirection` works with the same proposal and result checks below.
+
 Use this optional path when the user has chosen an approach that must survive
 replanning. Store the current human-approved brief with the task, independently
 of the original agent, the conversation history and any completed planning node.
