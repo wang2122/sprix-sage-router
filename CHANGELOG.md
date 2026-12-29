@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Human direction during handoff
+
+- Add optional task-bound human decisions, per-agent proposal checks and
+  merged-result verification before positive learning. Directed execution
+  plans carry the rationale and decisions. Legacy payloads are unchanged.
+- Correct the quick start to score only the newly assigned work.
+
 ### Checkpoint-aware rerouting
 
 - add explicit in-flight requirement ownership, completion, observed partial

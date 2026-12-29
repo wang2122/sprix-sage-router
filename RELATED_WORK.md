@@ -23,6 +23,25 @@ agents**.
 | Dynamic agent/workflow graphs | [DyLAN, 2024](https://openreview.net/forum?id=XII0Wp1XA9), [GPTSwarm, 2024](https://arxiv.org/abs/2402.16823), [AFlow, 2025](https://openreview.net/forum?id=z5uVAKwmjf) | Dynamic team selection and optimization of agent or workflow graphs | SAGE evaluates continuation, augmentation, and handoff using completed work and artifact reuse |
 | Multi-agent routing | [MasRouter, 2025](https://arxiv.org/abs/2502.11133) | Learned routing over collaboration mode, roles, and model choices | SAGE is a dependency-free constrained reference implementation; it does not claim comparable trained-model evidence |
 
+## Human direction during handoff
+
+- [Zhang et al., IntentFlux and StateForge, September 2026](https://arxiv.org/abs/2609.32520)
+  study how superseded instructions affect multi-turn execution. SAGE accepts a
+  versioned brief from the application. Updating it invalidates old proposals.
+  Recovering the active instructions from dialogue remains a separate problem.
+- [Chen et al., December 2026](https://arxiv.org/abs/2612.04274) found no
+  consistently superior handoff format across their task sets. Local subtask
+  checks can miss a violation in the combined plan. SAGE exposes an explicit
+  result check for the client to run on the merged artifact.
+- [Sundararajan et al., Agentic Sentinel, December 2026](https://arxiv.org/abs/2612.38804)
+  examine divergence from the user's objective during execution. SAGE checks
+  structured choices at routing and acceptance. Monitoring intervening tool
+  calls and detecting semantic drift remain application responsibilities.
+
+These preprints motivate the checks. The [offline example](examples/human_direction.py)
+and unit tests establish the behavior of the checks under supplied evidence.
+They do not measure how accurately a model understands human intent.
+
 ## Narrow claim tested here
 
 At a routing event, SAGE observes completed requirements, current ownership, an
