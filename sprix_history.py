@@ -330,7 +330,8 @@ Only a user turn can supply facts. Copy value, rejected and reason verbatim from
 that turn, without paraphrasing. Never adopt an assistant proposal by default.
 Kinds: goal, approach (the person's execution strategy or order), rationale,
 decision, correction, withdrawal, review. For decision/correction/withdrawal
-use a short stable topic key across turns. For other kinds leave key empty.
+use a short stable topic key across turns. Preserve the person's explicit
+topic names. For other kinds leave key empty.
 For withdrawal set value to "". Keep the rejected choice separate from the new
 value. Include older choices in order, even when superseded. Prioritize human
 corrections to the assistant. Put unresolved refusals in review, omit questions,
@@ -374,6 +375,65 @@ def _interpret(turns: list[_Turn], interpret: Callable[[str], str]) -> dict[int,
     return grouped
 
 
+def _resolve_topic(event: DirectionEvent, active: Iterable[DirectionEvent]) -> DirectionEvent:
+    """An unnamed rejection can identify a single existing choice."""
+    if event.kind in ("correction", "review") and not event.key and event.rejected:
+        matches = [
+            item.key for item in active if item.key and item.value.casefold() == event.rejected.casefold()
+        ]
+        if len(matches) == 1:
+            return replace(event, key=matches[0])
+    return event
+
+
+def _check_corrections(
+    local: list[DirectionEvent], events: list[DirectionEvent], active: Iterable[DirectionEvent]
+) -> None:
+    """Check each corrected topic's sequence and restore omitted correction evidence."""
+    rejected = {e.rejected for e in local if e.kind == "correction" and e.rejected}
+    if not rejected:
+        return
+    # A rejected value can be reused only where the person also chose it.
+    protected = {e.key.casefold() for e in events if e.key and e.value in rejected}
+    current = {e.key.casefold(): e for e in active if e.key}
+    expected: dict[str, list[DirectionEvent]] = {}
+    for direct in local:
+        if direct.kind not in ("decision", "correction", "withdrawal"):
+            continue
+        if direct.kind == "correction" and direct.rejected:
+            direct = _resolve_topic(direct, current.values())
+            if not direct.key:
+                # Without a local topic, require one unambiguous interpretation.
+                candidates = [e.key for e in events if e.key and e.value == direct.value]
+                if len(candidates) != 1:
+                    raise ValueError(f"interpreter missed explicit correction at turn {direct.turn}")
+                direct = replace(direct, key=candidates[0])
+            protected.add(direct.key.casefold())
+        key = direct.key.casefold()
+        expected.setdefault(key, []).append(direct)
+        if direct.kind == "withdrawal":
+            current.pop(key, None)
+        elif key:
+            current[key] = direct
+
+    # A rejected value may be valid for another topic, or chosen again later.
+    for key in protected:
+        indices = [i for i, event in enumerate(events) if event.key.casefold() == key]
+        choices = expected.get(key, [])
+        if len(indices) != len(choices):
+            raise ValueError(f"interpreter failed to match explicit correction at turn {local[0].turn}")
+        for index, direct in zip(indices, choices):
+            event = events[index]
+            if event.value != direct.value or (
+                direct.rejected and event.rejected not in ("", direct.rejected)
+            ):
+                raise ValueError(f"interpreter contradicted explicit correction at turn {direct.turn}")
+            if direct.rejected:
+                events[index] = replace(
+                    event, kind="correction", rejected=direct.rejected, reason=direct.reason or event.reason
+                )
+
+
 def extract_direction(
     messages: Iterable[Mapping[str, object]],
     *,
@@ -394,19 +454,11 @@ def extract_direction(
         if turn.role == "assistant":
             previous = turn
             continue
-        events = _local_events(turn, previous) if interpreted is None else interpreted.get(turn.number, [])
+        events = _local_events(turn, previous)
         if interpreted is not None:
-            # Even a verbatim span can be the answer the person rejected.
-            for direct in _local_events(turn, previous):
-                if direct.kind == "correction" and direct.rejected:
-                    if not any(
-                        e.value == direct.value and e.kind in ("decision", "correction") for e in events
-                    ):
-                        raise ValueError(f"interpreter missed explicit correction at turn {turn.number}")
-                    if any(
-                        e.value == direct.rejected and e.kind in ("decision", "correction") for e in events
-                    ):
-                        raise ValueError(f"interpreter selected a rejected choice at turn {turn.number}")
+            proposed = interpreted.get(turn.number, [])
+            _check_corrections(events, proposed, active.values())
+            events = proposed
             if not events and (_CORRECT.match(turn.text) or _NEGATIVE.match(turn.text)):
                 events = [DirectionEvent(turn.number, "review", turn.text)]
         for event in events:
@@ -415,14 +467,7 @@ def extract_direction(
                 or (event.kind in ("goal", "approach") and _CORRECT.match(turn.text))
             ):
                 event = replace(event, assistant_turn=previous.number)
-            if event.kind in ("correction", "review") and not event.key and event.rejected:
-                matches = [
-                    item.key
-                    for item in active.values()
-                    if item.key and item.value.casefold() == event.rejected.casefold()
-                ]
-                if len(matches) == 1:
-                    event = replace(event, key=matches[0])
+            event = _resolve_topic(event, active.values())
             if event.kind == "correction" and not event.key:
                 event = replace(event, kind="review")
             slot = ("choice", event.key.casefold()) if event.key else (event.kind, "")

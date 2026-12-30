@@ -112,8 +112,18 @@ For the English conversation above, two of the expected events are
 ```
 
 The parser checks event order, human source turns, event types, verbatim
-values, reasons and rejected choices. It also checks for reversals of
-explicit corrections recognized by the local parser. A copied phrase can
-still be misinterpreted. Review the extraction before enabling binding
-constraints. The tests use synthetic text and a simulated callback. They
-measure parser behavior and do not establish real-model accuracy.
+values, reasons and rejected choices. When the local parser recognizes an
+explicit replacement, keep the person's topic key (case-insensitive) and
+return all choices and withdrawals for that topic in order within the turn.
+Missing, extra or reordered choices raise `ValueError`. Reuse of a rejected
+value needs its own locally recognized choice. For example, changing the
+index from cloud to local and the backup from local to cloud is valid.
+Reporting only a local backup cannot satisfy a correction to the index.
+
+The parser restores the rejected choice and any stated reason even if the
+callback labeled the replacement as a decision. If the topic cannot be
+resolved locally, the callback must identify a single matching choice.
+A copied phrase can still be misinterpreted.
+Review the extraction before enabling binding constraints. The tests use
+synthetic text and a simulated callback. They measure parser behavior and
+do not establish real-model accuracy.
