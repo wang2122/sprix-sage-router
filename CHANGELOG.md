@@ -8,6 +8,8 @@
   from an ordered project transcript. Keep source turns and withdrawn
   decisions in a local review log. Add an offline CLI, an optional model
   callback, and a Chinese handoff example with independently scored proposals.
+- Check explicit replacements from the optional callback by topic and in
+  order. Preserve correction evidence when two decisions share or swap values.
 
 ### Human direction during handoff
 

@@ -254,6 +254,93 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "explicit correction"):
             extract_direction(chat, interpret=lambda _: json.dumps([wrong]))
 
+    def test_another_topic_cannot_stand_in_for_a_missing_correction(self):
+        events = [
+            {"turn": 1, "kind": "decision", "key": "索引", "value": "云端"},
+            {"turn": 1, "kind": "decision", "key": "备份", "value": "本地"},
+            {"turn": 2, "kind": "decision", "key": "备份", "value": "本地"},
+        ]
+        for topic in ("索引", ""):
+            chat = [user("索引用云端。备份用本地。"), user(f"{topic}不要用云端，改成本地。备份继续用本地。")]
+            with (
+                self.subTest(topic=topic),
+                self.assertRaisesRegex(ValueError, "explicit correction at turn 2"),
+            ):
+                extract_direction(chat, interpret=lambda _: json.dumps(events))
+
+    def test_interpreter_preserves_both_sides_of_a_cross_topic_swap(self):
+        chat = [
+            ai("我建议索引用云端。"),
+            user("索引不要用云端，改成本地，因为客户经常断网。备份不要用本地，改成云端。"),
+        ]
+        events = [
+            {"turn": 2, "kind": "decision", "key": "索引", "value": "本地"},
+            {"turn": 2, "kind": "decision", "key": "备份", "value": "云端"},
+        ]
+        draft = extract_direction(chat, interpret=lambda _: json.dumps(events))
+        self.assertEqual(draft.to_direction(goal="搜索").decisions, {"索引": "本地", "备份": "云端"})
+        self.assertEqual(draft.corrections, extract_direction(chat).corrections)
+        self.assertEqual(draft.corrections[0].reason, "客户经常断网")
+        self.assertEqual(draft.corrections[0].assistant_turn, 1)
+        events[0]["rejected"] = "本地"
+        with self.assertRaisesRegex(ValueError, "explicit correction"):
+            extract_direction(chat, interpret=lambda _: json.dumps(events))
+
+    def test_rejected_value_needs_independent_support_on_another_topic(self):
+        events = [
+            {"turn": 1, "kind": "decision", "key": "索引", "value": "本地"},
+            {"turn": 1, "kind": "decision", "key": "备份", "value": "云端"},
+        ]
+        correction = "索引不要用云端，改成本地。"
+        with self.assertRaisesRegex(ValueError, "explicit correction"):
+            extract_direction([user(correction)], interpret=lambda _: json.dumps(events))
+        chat = [user(correction + "备份继续用云端。")]
+        draft = extract_direction(chat, interpret=lambda _: json.dumps(events))
+        self.assertEqual(draft.decisions, {"索引": "本地", "备份": "云端"})
+
+    def test_unnamed_correction_uses_choices_already_updated_in_this_turn(self):
+        chat = [user("备份用本地。"), user("索引不要用云端，改成本地。备份改用云端。不要用本地，改成混合。")]
+        events = [
+            {"turn": 1, "kind": "decision", "key": "备份", "value": "本地"},
+            {"turn": 2, "kind": "decision", "key": "索引", "value": "本地"},
+            {"turn": 2, "kind": "decision", "key": "备份", "value": "云端"},
+            {"turn": 2, "kind": "decision", "key": "索引", "value": "混合"},
+        ]
+        draft = extract_direction(chat, interpret=lambda _: json.dumps(events))
+        self.assertEqual(draft.decisions, {"索引": "混合", "备份": "云端"})
+        self.assertEqual(draft.corrections, extract_direction(chat).corrections)
+
+    def test_interpreter_checks_the_order_of_choices_on_a_corrected_topic(self):
+        chat = [user("Change storage from cloud to local. Set storage to cloud.")]
+        local = {"turn": 1, "kind": "correction", "key": "Storage", "value": "local"}
+        cloud = dict(local, kind="decision", value="cloud")
+        draft = extract_direction(chat, interpret=lambda _: json.dumps([local, cloud]))
+        self.assertEqual(draft.decisions, {"Storage": "cloud"})
+        self.assertEqual(draft.corrections[0].rejected, "cloud")
+        for events in ([local], [cloud, local], [local, cloud, local]):
+            with self.subTest(events=events), self.assertRaisesRegex(ValueError, "explicit correction"):
+                extract_direction(chat, interpret=lambda _: json.dumps(events))
+
+    def test_interpreter_cannot_drop_a_withdrawal_after_a_correction(self):
+        chat = [user("索引不要用云端，改成本地。撤销索引的限制。")]
+        choice = {"turn": 1, "kind": "decision", "key": "索引", "value": "本地"}
+        withdrawal = dict(choice, kind="withdrawal", value="")
+        with self.assertRaisesRegex(ValueError, "explicit correction"):
+            extract_direction(chat, interpret=lambda _: json.dumps([choice]))
+        draft = extract_direction(chat, interpret=lambda _: json.dumps([choice, withdrawal]))
+        self.assertEqual(draft.decisions, {})
+        self.assertEqual(draft.events, extract_direction(chat).events)
+
+    def test_unresolved_topic_needs_a_single_consistent_interpretation(self):
+        chat = [ai("云端的索引可以吗？"), user("不要用云端，改成本地。")]
+        choice = {"turn": 2, "kind": "decision", "key": "索引", "value": "本地"}
+        draft = extract_direction(chat, interpret=lambda _: json.dumps([choice]))
+        self.assertEqual(draft.corrections[0].rejected, "云端")
+        for value in ("本地", "云端"):
+            events = [choice, dict(choice, key="备份", value=value)]
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "explicit correction"):
+                extract_direction(chat, interpret=lambda _: json.dumps(events))
+
 
 if __name__ == "__main__":
     unittest.main()
