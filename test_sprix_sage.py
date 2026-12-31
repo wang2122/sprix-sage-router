@@ -2,6 +2,7 @@ import json
 import math
 import unittest
 
+from sprix_a2a import execution_plan
 from sprix_sage import (
     Agent,
     Bid,
@@ -195,6 +196,72 @@ class SAGERouterTests(unittest.TestCase):
     def test_checkpoint_state_rejects_progress_without_inflight_requirement(self) -> None:
         with self.assertRaisesRegex(ValueError, "requires inflight_requirement"):
             ExecutionState(inflight_progress=0.4)
+
+    def test_checkpoint_cannot_skip_an_ancestor_by_marking_a_step_complete(self) -> None:
+        task = Task(
+            "upgrade",
+            (
+                Requirement("verify", depends_on=("migrate",)),
+                Requirement("migrate", depends_on=("check",)),
+                Requirement("check"),
+            ),
+        )
+        router = SAGERouter([Agent("peer", {"verify": 0.9, "check": 0.9}, 0.1, 300)], "peer")
+        for inflight in (None, "verify", "check"):
+            state = ExecutionState(
+                completed_requirements=frozenset({"migrate"}),
+                inflight_requirement=inflight,
+                inflight_progress=1.0 if inflight else 0.0,
+            )
+            with self.subTest(inflight=inflight):
+                with self.assertRaisesRegex(ValueError, "migrate.*incomplete dependencies.*check"):
+                    router.route(task, state=state)
+
+    def test_inflight_checkpoint_requires_all_prerequisites_even_at_zero_progress(self) -> None:
+        task = Task(
+            "release",
+            (
+                Requirement("build"),
+                Requirement("review"),
+                Requirement("ship", depends_on=("build", "review")),
+            ),
+        )
+        router = SAGERouter([Agent("peer", {"review": 0.9, "ship": 0.9}, 0.1, 300)], "peer")
+        for fraction in (0.0, 0.9):
+            state = ExecutionState(
+                completed_requirements=frozenset({"build"}),
+                active_assignments={"review": "peer", "ship": "peer"},
+                artifact_transferability={"review": 1.0},
+                inflight_requirement="ship",
+                inflight_progress=fraction,
+            )
+            with self.subTest(fraction=fraction):
+                with self.assertRaisesRegex(ValueError, "ship.*incomplete dependencies.*review"):
+                    router.route_with_trace(task, state=state)
+
+    def test_valid_checkpoint_keeps_independent_work_and_remaining_dependencies(self) -> None:
+        task = Task(
+            "release",
+            (
+                Requirement("review"),
+                Requirement("build"),
+                Requirement("test", depends_on=("build",)),
+                Requirement("ship", depends_on=("test", "review")),
+            ),
+        )
+        skills = {item.name: 0.9 for item in task.requirements}
+        router = SAGERouter([Agent("peer", skills, 0.1, 300)], "peer")
+        state = ExecutionState(
+            completed_requirements=frozenset({"build"}),
+            inflight_requirement="test",
+            inflight_progress=0.5,
+            active_assignments={"ship": "peer"},
+        )
+        plan = execution_plan(task, router.route(task, state=state))
+        self.assertEqual(
+            {step.requirement: step.depends_on for step in plan.steps},
+            {"review": (), "test": (), "ship": ("test", "review")},
+        )
 
     def test_checkpoint_reuse_can_change_a_handoff_into_continuation(self) -> None:
         agents = [

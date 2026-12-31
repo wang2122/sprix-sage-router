@@ -459,6 +459,16 @@ class SAGERouter:
             raise ValueError("inflight requirement cannot already be complete")
         if state.completed_requirements == requirement_names:
             raise RuntimeError("task is already complete")
+        # Check every completed node too, so a missing ancestor cannot be
+        # hidden when we remove completed work from the remaining DAG.
+        for item in task.requirements:
+            if item.name not in state.completed_requirements and item.name != state.inflight_requirement:
+                continue
+            missing = set(item.depends_on) - state.completed_requirements
+            if missing:
+                raise ValueError(
+                    f"checkpoint requirement {item.name!r} has incomplete dependencies: {sorted(missing)}"
+                )
 
     def _prepare_bids(self, task: Task, bids: Iterable[Bid] | None) -> dict[str, Bid]:
         supplied: dict[str, Bid] = {}

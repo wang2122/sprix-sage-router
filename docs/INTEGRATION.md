@@ -130,6 +130,16 @@ state = ExecutionState(
 )
 ```
 
+List every finished prerequisite in `completed_requirements`. For example,
+if `build` depends on `plan`, report `plan` as complete before marking
+`build` in flight or complete. This also applies at zero in-flight progress.
+Use `active_assignments` for work that is assigned but waiting to start.
+Independent branches may finish in any order.
+
+Both routing methods raise `ValueError` for a missing prerequisite before
+scoring any route. Reconcile the checkpoint with verified work before
+retrying. The router checks consistency and cannot verify the artifacts.
+
 `inflight_quality` must come from an artifact evaluator or another observable
 signal, not from the hidden benchmark profile. `artifact_transferability`
 should describe actual serialization, tool state, files, and context that a

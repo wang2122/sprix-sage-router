@@ -18,6 +18,9 @@
 
 ### Checkpoint-aware rerouting
 
+- Reject checkpoints that mark a requirement complete or in flight before
+  its prerequisites are complete. The error identifies the affected step
+  and its missing dependencies.
 - add explicit in-flight requirement ownership, completion, observed partial
   quality, and per-artifact portability to `ExecutionState`;
 - estimate candidate capability, cost, and latency from reusable work, while
