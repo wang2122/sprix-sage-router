@@ -559,6 +559,34 @@ class SAGERouterTests(unittest.TestCase):
         self.assertLess(router.reliability["coder"].mean, 0.5)
         self.assertEqual(router.success_model.updates, 1)
 
+    def test_invalid_resource_measurements_cannot_update_learned_state(self) -> None:
+        task = Task("estimate", (Requirement("code"),))
+        for field in ("actual_cost", "actual_latency_ms"):
+            for invalid in (math.nan, math.inf, -math.inf, -1.0):
+                with self.subTest(field=field, value=invalid):
+                    router = SAGERouter([Agent("peer", {"code": 0.9}, 1.0, 1000)], "peer")
+                    decision = router.route(task)
+                    snapshot = router.export_state()
+                    measurements = {"actual_cost": 1.0, "actual_latency_ms": 1000.0}
+                    measurements[field] = invalid
+                    with self.assertRaisesRegex(ValueError, field):
+                        router.record_outcome(decision, ExecutionOutcome(True, **measurements))
+                    self.assertEqual(router.export_state(), snapshot)
+
+    def test_unmeasured_resources_are_distinct_from_measured_zero(self) -> None:
+        router = SAGERouter([Agent("peer", {"code": 0.9}, 1.0, 1000)], "peer")
+        task = Task("estimate", (Requirement("code"),))
+        initial = router.route(task)
+        router.record_outcome(initial, ExecutionOutcome(True, actual_cost=0.0))
+        after_cost = router.route(task)
+        self.assertLess(after_cost.cost, initial.cost)
+        self.assertEqual(after_cost.latency_ms, initial.latency_ms)
+
+        router.record_outcome(after_cost, ExecutionOutcome(True, actual_latency_ms=0.0))
+        after_latency = router.route(task)
+        self.assertEqual(after_latency.cost, after_cost.cost)
+        self.assertLess(after_latency.latency_ms, after_cost.latency_ms)
+
     def test_outcome_rejects_unselected_agent_evidence(self) -> None:
         agents = [
             Agent("current", {"code": 0.9}, 0.02, 300),

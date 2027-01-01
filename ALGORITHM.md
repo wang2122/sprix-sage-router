@@ -166,6 +166,11 @@ For \(n\) registry agents, prefilter limit \(p\), team beam width \(B_t\), assig
 
 `ExecutionOutcome` can contain overall quality, per-agent scores, per-requirement scores, explicit pair scores, actual cost, and actual latency.
 
+Supply `actual_cost` and `actual_latency_ms` independently. Omit an unmeasured
+field or pass `None` to leave that estimate unchanged. Zero is a measured
+value and can earn full credit against a positive quote. Negative values,
+NaN and infinities raise `ValueError` before any learning update.
+
 Updates follow the strongest available evidence:
 
 1. explicit agent scores update agent reliability;
