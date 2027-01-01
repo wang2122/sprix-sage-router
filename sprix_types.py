@@ -357,7 +357,9 @@ class ExecutionOutcome:
             raise ValueError("outcome scores must be in [0, 1]")
         if any(len(pair) != 2 or pair[0] == pair[1] for pair in self.pair_scores):
             raise ValueError("pair_scores keys must identify two distinct agents")
-        if self.actual_cost is not None and self.actual_cost < 0:
-            raise ValueError("actual_cost must be non-negative")
-        if self.actual_latency_ms is not None and self.actual_latency_ms < 0:
-            raise ValueError("actual_latency_ms must be non-negative")
+        for name, measurement in (
+            ("actual_cost", self.actual_cost),
+            ("actual_latency_ms", self.actual_latency_ms),
+        ):
+            if measurement is not None and (not math.isfinite(measurement) or measurement < 0):
+                raise ValueError(f"{name} must be non-negative and finite")

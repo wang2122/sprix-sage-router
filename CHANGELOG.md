@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Outcome validation
+
+- Reject non-finite cost and latency measurements before they affect future
+  route estimates. Omit missing measurements or pass `None`.
+
 ### Direction from conversation history
 
 - Extract current decisions, execution order, human corrections and reasons
