@@ -49,6 +49,13 @@ block quotes and fenced code are stripped. Only user messages can supply
 decisions. The immediately preceding assistant turn can supply a topic for
 an explicit correction. Its turn number provides a pointer for review.
 
+Before splitting sentences or calling an interpreter, the extractor removes
+balanced quoted passages containing sentence breaks, semicolons or newlines.
+For example, in `“先改架构。索引改成云端。”索引改成本地。`, only the local
+index choice survives. Inline values such as `"SQLite 3.1"` remain intact.
+Review nested or unclosed quotes manually. State any decision you adopt from
+a quoted plan separately, outside the quotation.
+
 ## Review and use the draft
 
 ```python

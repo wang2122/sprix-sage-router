@@ -139,6 +139,55 @@ class HistoryTests(unittest.TestCase):
         text = "> 索引用云端。\n```txt\n接口用 v9。\n```\n“数据库用云端。”\n索引用本地。\n~~~\n索引用云端。"
         self.assertEqual(extract_direction([user(text)]).decisions, {"索引": "本地"})
 
+    def test_quoted_plan_cannot_overwrite_or_withdraw_the_reviewed_brief(self):
+        chat = [user("目标是离线搜索。索引用本地。接口用 v1。先验证，再迁移。")]
+        initial = extract_direction(chat)
+        for quote in (
+            "你刚才说“先改架构。索引改成云端。撤销接口。先迁移，再验证。”我不同意。",
+            "「旧方案；索引改成云端；撤销接口」",
+            "『旧方案\n索引改成云端\n撤销接口』",
+        ):
+            with self.subTest(quote=quote):
+                draft = extract_direction([*chat, user(quote)])
+                self.assertEqual(draft.events, initial.events)
+                self.assertEqual(draft.to_direction(), initial.to_direction())
+
+    def test_real_correction_immediately_after_a_quote_keeps_its_source(self):
+        chat = [
+            user("目标是搜索。索引用云端。接口用 v1。"),
+            ai("我建议索引用云端。"),
+            user("“先改架构。接口改成 v2。”不对，索引不要用云端，改成本地，因为客户断网。"),
+        ]
+        draft = extract_direction(chat)
+        self.assertEqual(draft.to_direction().decisions, {"索引": "本地", "接口": "v1"})
+        self.assertEqual(len(draft.corrections), 1)
+        change = draft.corrections[0]
+        self.assertEqual((change.turn, change.assistant_turn, change.supersedes), (3, 2, 1))
+        self.assertEqual((change.rejected, change.reason), ("云端", "客户断网"))
+
+    def test_quoted_english_sentences_are_distinct_from_literal_values(self):
+        for left, right in [('"', '"'), ("'", "'"), ("‘", "’")]:
+            with self.subTest(quote=left):
+                text = f"You said {left}Don't wait. Use cloud for storage. Drop API.{right} Keep API at v1."
+                draft = extract_direction([user(text)])
+                self.assertEqual(draft.decisions, {"API": "v1"})
+                self.assertFalse(draft.pending)
+        literals = [user('Use "SQLite 3.1" for storage. 插件接口用“v1.2”。')]
+        self.assertEqual(
+            extract_direction(literals).decisions, {"storage": '"SQLite 3.1"', "插件接口": "“v1.2”"}
+        )
+
+    def test_interpreter_cannot_cite_a_choice_inside_a_quoted_plan(self):
+        chat = [user('You said "First migrate. Use cloud for storage." Use local for storage.')]
+
+        def interpret(prompt):
+            self.assertNotIn("cloud", prompt)
+            self.assertIn("Use local for storage", prompt)
+            return json.dumps([{"turn": 1, "kind": "decision", "key": "storage", "value": "cloud"}])
+
+        with self.assertRaisesRegex(ValueError, "unsupported evidence"):
+            extract_direction(chat, interpret=interpret)
+
     def test_unknown_refusal_blocks_promotion_until_resolved(self):
         chat = [user("目标是搜索。索引用云端。接口用 v1。"), ai("我会索引用云端。"), user("不要用云端。")]
         draft = extract_direction(chat)
