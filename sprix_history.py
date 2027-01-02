@@ -108,6 +108,21 @@ class _Turn:
     text: str
 
 
+_SENTENCE_BREAK = re.compile(r"[。！!；;\n]+|(?<=[？?])|\.(?=\s|$)")
+_QUOTED_SPAN = re.compile(
+    r'“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"'
+    # Apostrophes in contractions such as "don't" belong to the quoted text.
+    r"|‘(?:[^’]|(?<=[a-zA-Z])’(?=[a-zA-Z]))*’"
+    r"|(?<![a-zA-Z])'(?:[^']|(?<=[a-zA-Z])'(?=[a-zA-Z]))*'"
+)
+
+
+def _filter_quote(match: re.Match[str]) -> str:
+    """Separate quoted sentences from surrounding instructions, keeping inline literals."""
+    quoted = match[0]
+    return "\n" if _SENTENCE_BREAK.search(quoted[1:-1]) else quoted
+
+
 def _turns(messages: Iterable[Mapping[str, object]]) -> list[_Turn]:
     turns: list[_Turn] = []
     for number, message in enumerate(messages, 1):
@@ -133,7 +148,8 @@ def _turns(messages: Iterable[Mapping[str, object]]) -> list[_Turn]:
             raise ValueError(f"invalid content at turn {number}")
         # Quoted proposals and copied examples are not human endorsements.
         text = re.sub(r"(?ms)^[ \t]*(```|~~~).*?(?:^[ \t]*\1[^\n]*|\Z)", "", text)
-        text = re.sub(r"(?m)^\s*>.*$", "", text).strip()
+        text = re.sub(r"(?m)^\s*>.*$", "", text)
+        text = _QUOTED_SPAN.sub(_filter_quote, text).strip()
         if text:
             turns.append(_Turn(number, str(role), text))
     return turns
@@ -213,7 +229,7 @@ def _proposal(text: str) -> tuple[str, str]:
 
 def _clauses(text: str) -> Iterable[str]:
     """Separate independent decisions but keep 'don't use X, use Y' intact."""
-    for sentence in re.split(r"[。！!；;\n]+|(?<=[？?])|\.(?=\s|$)", text):
+    for sentence in _SENTENCE_BREAK.split(text):
         if _UNCERTAIN.search(sentence.strip()) or sentence.strip().startswith(('"', "“", "「", "'")):
             yield sentence
             continue
